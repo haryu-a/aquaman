@@ -260,16 +260,62 @@ class CreateBestModel:
         model = self.create_study_model()
         return model
 
-if __name__ == "__main__":
+
+def main(exec_search_best_model=False):
     # データの取得
     data_path = pathlib.Path(__file__).parent.parent / "sample" / "sample.csv"
     all_df = pd.read_csv(data_path)
+
     # モデル情報パス
     model_path = pathlib.Path(__file__).parent.parent / "sample" / "best_model.json"
 
-    create_best_model = CreateBestModel()
-    create_best_model.search_best_model(df=all_df, export_path=model_path, n_trials=1) # n_trials: 試行回数
+    # CreateBestModelのインスタンスを作成
+    bm = CreateBestModel()
 
-    model = create_best_model.create_best_model(df=all_df, import_path=model_path)
-    print("最適なモデルを作成しました。")
-    print(model)
+    # 最適なモデルを探索して作成
+    if exec_search_best_model:
+        bm.search_best_model(df=all_df, export_path=model_path, n_trials=1) # n_trials: 試行回数
+
+    # 最適なモデルを作成
+    model = bm.create_best_model(df=all_df, import_path=model_path)
+
+    # データの取得
+    data_path = pathlib.Path(__file__).parent.parent / "sample" / "test.csv"
+    test_df = pd.read_csv(data_path)
+
+    test_df["forecast"] = model.predict(test_df[bm.features])
+    # Softmax関数。それぞれが0-1の間の数値となり、合計が1となるよう調整
+    scores = test_df["forecast"].values
+    exp_s = np.exp(scores - np.max(scores))
+    frame_prob = exp_s / np.sum(exp_s)
+    # 6艇のすべての組み合わせ(120通り)の確率を取得
+    probs = {}
+    for i, j, k in permutations(range(len(scores)), 3):
+        p1 = frame_prob[i]
+        p2 = frame_prob[j] / (1.0 - p1)
+        p3 = frame_prob[k] / (1.0 - p1 - p2)
+        combo_name = f"{i+1}-{j+1}-{k+1}"
+        probs[combo_name] = p1 * p2 * p3
+    # 確率が高い順に並び替え
+    probs = dict(sorted(probs.items(), key=lambda x: x[1], reverse=True))
+
+    for combo, prob in probs.items():
+        # 確率をパーセンテージ表示
+        print(f"{combo}: {prob*100:.2f}%")
+    # 確率の合計
+    print(f"確率の合計: {sum(probs.values())*100:.2f}%")
+    # comboの数
+    print(f"組み合わせの数: {len(probs)}")
+
+    # 実際の3連単の結果を取得
+    actual_sorted = test_df.sort_values("rank", ascending=True)
+    actual_top3 = list(actual_sorted.iloc[:3]["frame"])
+    actual_top3 = "-".join([str(i) for i in actual_top3])
+    print(f"実際の3連単の結果: {actual_top3}")
+
+    # 実際の3連単の結果が120通りの何番目に来るかのインデックスを取得
+    index = list(probs.keys()).index(actual_top3)
+    print(f"実際の3連単の結果が120通りの何番目に来るかのインデックス: {index}")
+
+if __name__ == "__main__":
+    main()
